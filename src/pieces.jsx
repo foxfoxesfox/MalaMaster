@@ -1,4 +1,5 @@
 // Low-poly 3D ingredients built from primitives (no external models). Units: 1 ≈ 10cm.
+import { useLayoutEffect, useRef } from 'react'
 import { RoundedBox } from '@react-three/drei'
 
 const M = ({ c, r = 0.55, ...p }) => <meshStandardMaterial color={c} roughness={r} flatShading {...p} />
@@ -209,12 +210,21 @@ const LOOKS = {
 }
 
 // Drawn a little larger than life so pieces read clearly on a phone.
-export function Piece({ id }) {
+export function Piece({ id, cast = true }) {
   const Look = LOOKS[id]
+  const g = useRef()
+  useLayoutEffect(() => {
+    g.current.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = cast
+        o.receiveShadow = true
+        o.userData.noShadow = !cast // keep the stall-wide pass from turning casting back on
+      }
+    })
+  }, [cast])
   return (
-    <group scale={1.3}>
+    <group ref={g} scale={1.3}>
       <Look />
     </group>
   )
 }
-

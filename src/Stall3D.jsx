@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { ContactShadows, RoundedBox } from '@react-three/drei'
+import { RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
 import { BY_ID, INGREDIENTS, TIERS, rnd } from './data.js'
 import { Piece } from './pieces.jsx'
 import { countTo } from './count.js'
+import { sfx } from './sfx.js'
 import StallSkeleton from './StallSkeleton.jsx'
 
 // World layout (1 unit ≈ 10cm): bins at the back, the basket on its scale at the front.
@@ -43,7 +44,7 @@ const SECTIONS = TIERS.map((t) => {
 const STILL = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const LIFT = 0.24 // how far the basket rises when it sits on the scale
 const LABEL_AT = new THREE.Vector3(0, 0.24, BIN.d / 2)
-const steel = { color: '#c9cdd0', metalness: 0.35, roughness: 0.35 }
+const steel = { color: '#d3d6d8', metalness: 0.3, roughness: 0.4 }
 
 export default function Stall3D(props) {
   const [mouse, setMouse] = useState(false)
@@ -72,14 +73,21 @@ export default function Stall3D(props) {
       onPointerLeave={() => setMouse(false)}
       onWheel={(e) => (pan.current.target += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * 0.012)}
     >
-      <Canvas dpr={[1, 2]} camera={{ position: [0, 9.5, 6.6], fov: 38 }} onCreated={() => requestAnimationFrame(() => setReady(true))}>
-        <color attach="background" args={['#d8dcde']} />
-        <ambientLight intensity={1.4} />
-        <directionalLight position={[-3, 8, 4]} intensity={1.8} />
-        <directionalLight position={[4, 5, -3]} intensity={0.5} />
+      <Canvas
+        shadows
+        dpr={[1, 1.75]}
+        camera={{ position: [0, 9.5, 6.6], fov: 38 }}
+        onCreated={() => requestAnimationFrame(() => setReady(true))}
+      >
+        <color attach="background" args={['#e8dcc8']} />
+        {/* a tiny stall in warm late-afternoon light: soft sky fill, a low sun, a cool bounce from the other side */}
+        <hemisphereLight args={['#fff1d6', '#b8a68a', 1.1]} />
+        <Sun pan={pan} />
+        <directionalLight position={[5, 4, -4]} intensity={0.35} color="#cfe0ff" />
         <Rig />
         <Scene {...props} mouse={mouse} labels={labels} onMiss={onMiss} pan={pan} />
       </Canvas>
+      <div className="tilt" aria-hidden="true" />
       {!ready && <StallSkeleton className="stage-cover" />}
       {hint > 0 && (
         <p key={hint} className="drop-hint" role="status">
@@ -164,7 +172,7 @@ function Rig() {
     const x = (view * SP) / 2 + 0.1
     const z0 = BACK_Z - BIN.d / 2 - 0.1
     const z1 = 3.35
-    const top = (ROWS - 1) * RISE + 1.1 // room for the section signs
+    const top = (ROWS - 1) * RISE + 1.6 // room for the section signs, including the raised ones
     const cz = (z0 + z1) / 2
     camera.position.set(0, 11, cz + 5)
     camera.lookAt(0, 0, cz)
@@ -181,7 +189,7 @@ function Rig() {
   return null
 }
 
-function Scene({ pieces, onAdd, onRemove, mouse, labels, scale, grams, onWeighed, onMiss, quick, pan }) {
+function Scene({ pieces, onAdd, onRemove, mouse, labels, scale, grams, onWeighed, onMiss, quick, pan, focusId }) {
   const items = INGREDIENTS
   const { camera, raycaster, pointer, gl, size } = useThree()
   const plane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 1, 0), -CARRY_Y), [])
@@ -215,7 +223,10 @@ function Scene({ pieces, onAdd, onRemove, mouse, labels, scale, grams, onWeighed
       a = countTo(lcd, grams, (v) => `${Math.round(v)} g`, {
         settle: true,
         duration: roll,
-        onDone: () => (t = setTimeout(onWeighed, hold)),
+        onDone: () => {
+          sfx.beep()
+          t = setTimeout(onWeighed, hold)
+        },
       })
     }, wait)
     return () => (clearTimeout(t), a?.pause())
@@ -240,7 +251,8 @@ function Scene({ pieces, onAdd, onRemove, mouse, labels, scale, grams, onWeighed
     ;(labels.current.signs || []).forEach((el, k) => {
       if (!el) return
       const t = SECTIONS[k]
-      const v = lcdAt.set((t.from + t.to) / 2, (ROWS - 1) * RISE + 0.75, BACK_Z - 0.6).project(camera)
+      // every other sign hangs a little higher, so neighbours over short sections don't collide
+      const v = lcdAt.set((t.from + t.to) / 2, (ROWS - 1) * RISE + 0.75 + (k % 2) * 0.5, BACK_Z - 0.6).project(camera)
       el.style.transform = `translate(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px) translate(-50%, -50%)`
       el.style.visibility = 'visible'
     })
@@ -268,6 +280,19 @@ function Scene({ pieces, onAdd, onRemove, mouse, labels, scale, grams, onWeighed
     }
     overBasket.current = !!carry.current && Math.hypot(tip.current.x - pan.current.x, tip.current.z - BASKET.z) < BASKET_R
   })
+
+  const { scene } = useThree()
+  useLayoutEffect(() => {
+    scene.traverse((o) => {
+      if (o.isMesh && !o.userData.noShadow) o.castShadow = o.receiveShadow = true
+    })
+  }, [scene])
+
+  // a new order walks you to its first item, so the clock isn't spent swiping
+  useEffect(() => {
+    const i = items.findIndex((x) => x.id === focusId)
+    if (i >= 0) pan.current.target = binHome(i).x
+  }, [focusId, items, pan])
 
   const homeOf = (id) => binHome(items.findIndex((x) => x.id === id)).add({ x: 0, y: 0.15, z: 0 })
 
@@ -331,9 +356,9 @@ function Scene({ pieces, onAdd, onRemove, mouse, labels, scale, grams, onWeighed
         }}
       >
         <planeGeometry args={[80, 60]} />
-        <meshStandardMaterial color="#d8dcde" metalness={0.2} roughness={0.55} />
+        <meshBasicMaterial visible={false} />
       </mesh>
-      <ContactShadows position={[0, 0, 0]} scale={12} blur={2.4} opacity={0.35} far={3} />
+      <Counter />
 
       <Shelf />
       {items.map((ing, i) => (
@@ -353,6 +378,78 @@ function Scene({ pieces, onAdd, onRemove, mouse, labels, scale, grams, onWeighed
       {held && <Held id={held} tip={tip} />}
       <Tongs tip={tip} closed={!!held} visible={!!held || mouse} />
     </>
+  )
+}
+
+// The sun follows you along the shelf, so its shadow map always covers what's on screen.
+function Sun({ pan }) {
+  const light = useRef()
+  useFrame(() => {
+    const x = pan.current.x
+    light.current.position.set(x - 5, 10, 6)
+    light.current.target.position.set(x, 0, -1)
+    light.current.target.updateMatrixWorld()
+  })
+  return (
+    <directionalLight
+      ref={light}
+      color="#ffd9a6"
+      intensity={2.6}
+      castShadow
+      shadow-mapSize={[1024, 1024]}
+      shadow-bias={-0.0006}
+      shadow-normalBias={0.02}
+      shadow-camera-left={-8}
+      shadow-camera-right={8}
+      shadow-camera-top={8}
+      shadow-camera-bottom={-8}
+      shadow-camera-near={1}
+      shadow-camera-far={30}
+    />
+  )
+}
+
+function tileTexture() {
+  const c = document.createElement('canvas')
+  c.width = c.height = 128
+  const x = c.getContext('2d')
+  x.fillStyle = '#d9c7a8'
+  x.fillRect(0, 0, 128, 128)
+  x.fillStyle = '#cdb898'
+  x.fillRect(0, 0, 64, 64)
+  x.fillRect(64, 64, 64, 64)
+  x.strokeStyle = '#bfa987'
+  x.lineWidth = 2
+  x.strokeRect(0, 0, 128, 128)
+  x.beginPath()
+  x.moveTo(64, 0)
+  x.lineTo(64, 128)
+  x.moveTo(0, 64)
+  x.lineTo(128, 64)
+  x.stroke()
+  const t = new THREE.CanvasTexture(c)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.repeat.set(40, 30)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+// A steel counter slab with a rounded front lip, standing on hawker-centre floor tiles.
+function Counter() {
+  const tiles = useMemo(() => tileTexture(), [])
+  const w = SHELF_W + 3
+  const z0 = BACK_Z - DZ
+  const z1 = 3.1
+  return (
+    <group>
+      <RoundedBox args={[w, 0.5, z1 - z0]} radius={0.08} smoothness={2} position={[0, -0.27, (z0 + z1) / 2]}>
+        <meshStandardMaterial color="#cfd3d5" metalness={0.25} roughness={0.5} />
+      </RoundedBox>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.52, 0]} userData={{ noShadow: false }}>
+        <planeGeometry args={[80, 60]} />
+        <meshStandardMaterial map={tiles} roughness={0.85} />
+      </mesh>
+    </group>
   )
 }
 
@@ -387,24 +484,22 @@ function Bin({ ing, at, onGrab }) {
   const [hot, setHot] = useState(false)
   return (
     <group position={at}>
-      <mesh position={[0, 0.02, 0]}>
-        <boxGeometry args={[BIN.w, 0.04, BIN.d]} />
+      <RoundedBox args={[BIN.w, 0.06, BIN.d]} radius={0.03} smoothness={2} position={[0, 0.03, 0]}>
         <meshStandardMaterial {...steel} />
-      </mesh>
+      </RoundedBox>
       {[
-        [0, BIN.d / 2, BIN.w, 0.04],
-        [0, -BIN.d / 2, BIN.w, 0.04],
-        [BIN.w / 2, 0, 0.04, BIN.d],
-        [-BIN.w / 2, 0, 0.04, BIN.d],
+        [0, BIN.d / 2, BIN.w, 0.07],
+        [0, -BIN.d / 2, BIN.w, 0.07],
+        [BIN.w / 2, 0, 0.07, BIN.d],
+        [-BIN.w / 2, 0, 0.07, BIN.d],
       ].map(([x, z, w, d], k) => (
-        <mesh key={k} position={[x, 0.12, z]}>
-          <boxGeometry args={[w, 0.24, d]} />
-          <meshStandardMaterial {...steel} color={hot ? '#e4e7e9' : steel.color} />
-        </mesh>
+        <RoundedBox key={k} args={[w, 0.26, d]} radius={0.03} smoothness={2} position={[x, 0.13, z]}>
+          <meshStandardMaterial {...steel} color={hot ? '#eceef0' : steel.color} />
+        </RoundedBox>
       ))}
       {copies.map((c, k) => (
         <group key={k} position={c.pos} rotation={c.rot}>
-          <Piece id={ing.id} />
+          <Piece id={ing.id} cast={false} />
         </group>
       ))}
       {/* the whole bin is the grab target, so small pieces are still easy to hit on a phone */}

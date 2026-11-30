@@ -177,6 +177,30 @@ export function nextOrder(prev, rand = Math.random) {
   return { ...makeOrder(rand), customer: pool[Math.floor(rand() * pool.length)] }
 }
 
+// Today's date in Singapore, which names the daily shift and its leaderboard.
+export const today = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Singapore' })
+
+// Seeded random in [0,1) (mulberry32 over a string hash), so a seed always gives the same sequence.
+export function seeded(seed) {
+  let h = 1779033703
+  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 3432918353) ^ (h >>> 13)
+  return () => {
+    h = (h + 0x6d2b79f5) | 0
+    let t = Math.imul(h ^ (h >>> 15), 1 | h)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+// The daily shift: everyone playing on the same day gets the same customers in the same order.
+// 40 is far more than anyone serves in 60 seconds.
+export function dailyOrders(day = today(), n = 40) {
+  const rand = seeded(`malamaster:${day}`)
+  const out = []
+  for (let i = 0; i < n; i++) out.push(nextOrder(out[i - 1] ?? null, rand))
+  return out
+}
+
 // S$ per 100g of the weighed food only; rice, egg and per-pack noodles would skew it.
 export function weighedPer100(pieces, stall) {
   const { grams, price } = totals(pieces.filter((p) => !isFixed(p.id, stall)), { pricing: stall.pricing })

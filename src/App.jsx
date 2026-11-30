@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { BY_ID, FLAT_RATE, NOODLE_PRICE, RICE_PRICE, EGG_PRICE, SHIFT_SECONDS, totals, lineItems, scoreBowl, nextOrder, weighedPer100, pilePose, pickWeight } from './data.js'
+import { BY_ID, FLAT_RATE, NOODLE_PRICE, RICE_PRICE, EGG_PRICE, SHIFT_SECONDS, totals, lineItems, scoreBowl, dailyOrders, today, weighedPer100, pilePose, pickWeight } from './data.js'
 import { boardReady, getTop, submitScore, qualifies } from './leaderboard.js'
 import Receipt from './Receipt.jsx'
 import StallSkeleton from './StallSkeleton.jsx'
 import { useCount } from './count.js'
+import { sfx } from './sfx.js'
+import { shareShift } from './share.js'
 
 // three.js is big; load it after the first paint
 const Stall3D = lazy(() => import('./Stall3D.jsx'))
@@ -23,8 +25,10 @@ export default function App() {
   const which = mode === 'orders' ? 'orders' : 'practice'
   const pieces = bowls[which]
   const setPieces = (fn) => setBowls((b) => ({ ...b, [which]: fn(b[which]) }))
-  const add = (id, from) =>
+  const add = (id, from) => {
+    sfx.drop()
     setPieces((b) => [...b, { key: crypto.randomUUID(), id, g: pickWeight(id), from, pose: pilePose(b.length) }])
+  }
   const remove = (key) => setPieces((b) => b.filter((p) => p.key !== key))
 
   const order = shift?.order
@@ -53,12 +57,16 @@ export default function App() {
   const startShift = () => {
     setBowls((b) => ({ ...b, orders: [] }))
     setReceipt(null)
-    setShift({ order: nextOrder(null), served: [], points: 0, streak: 0, best: 0, left: SHIFT_SECONDS, phase: 'picking', flash: null })
+    // today's shift: the same customers, in the same order, for everyone playing today
+    const day = today()
+    const orders = dailyOrders(day)
+    setShift({ day, orders, i: 0, order: orders[0], served: [], points: 0, streak: 0, best: 0, left: SHIFT_SECONDS, phase: 'picking', flash: null })
   }
 
   // Serve → quick weigh → score pop-up → next customer, until the clock runs out.
   const served = () => {
     const r = scoreBowl(order, pieces, shift.streak)
+    sfx.result(r.verdict === 'Spot on')
     setShift((s) => ({
       ...s,
       served: [...s.served, { order: s.order, r }],
@@ -71,7 +79,7 @@ export default function App() {
     setTimeout(() => {
       setWeighing(false)
       setBowls((b) => ({ ...b, orders: [] }))
-      setShift((s) => (s.phase === 'flash' ? { ...s, order: nextOrder(s.order), phase: 'picking', flash: null } : s))
+      setShift((s) => (s.phase === 'flash' ? { ...s, i: s.i + 1, order: s.orders[s.i + 1], phase: 'picking', flash: null } : s))
     }, 1100)
   }
 
@@ -170,6 +178,7 @@ export default function App() {
                 pricing={stall.pricing}
                 noodlesFixed={!!stall.noodlesFixed}
                 wanted={mode === 'orders' && order ? order.items.map((it) => it.id) : null}
+                focusId={mode === 'orders' ? order?.items[0].id : null}
                 scale={mode === 'practice' ? 'live' : weighing ? 'weigh' : 'none'}
                 quick={mode === 'orders'}
                 onWeighed={checkout}
@@ -177,6 +186,7 @@ export default function App() {
             </Suspense>
             {shift?.flash && mode === 'orders' && <ScoreFlash r={shift.flash} />}
             <div className="actions">
+              <SoundToggle />
               <span className="count" aria-live="polite">
                 {weighing ? 'Weighing…' : `${pieces.length} ${pieces.length === 1 ? 'piece' : 'pieces'}`}
               </span>
@@ -203,6 +213,31 @@ export default function App() {
         )}
       </main>
     </div>
+  )
+}
+
+// Speaker button: sounds and phone buzz, off until you turn them on.
+function SoundToggle() {
+  const [on, setOn] = useState(sfx.on)
+  return (
+    <button
+      className="icon-btn"
+      aria-pressed={on}
+      aria-label={on ? 'Sound on' : 'Sound off'}
+      onClick={() => {
+        sfx.set(!on)
+        setOn(!on)
+      }}
+    >
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+        <path d="M3 7h3l4-3v10l-4-3H3z" fill="currentColor" />
+        {on ? (
+          <path d="M12.5 6.5a3.5 3.5 0 0 1 0 5M14.5 4.5a6.5 6.5 0 0 1 0 9" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+        ) : (
+          <path d="M12.5 7l4 4M16.5 7l-4 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        )}
+      </svg>
+    </button>
   )
 }
 
@@ -359,8 +394,8 @@ function OrdersIntro({ onStart }) {
   return (
     <section className="panel intro">
       <div>
-        <h1>60-second shift</h1>
-        <p className="muted">Online orders keep coming in. Fill each one by eye; the scale only comes out when you serve.</p>
+        <h1>Today's 60-second shift</h1>
+        <p className="muted">Online orders keep coming in. Fill each one by eye; the scale only comes out when you serve. Everyone gets the same customers today, so the board is a fair race</p>
       </div>
       <figure className="sample-chit" aria-label="Example order">
         <figcaption>Example order · Wei Ling</figcaption>
@@ -416,7 +451,9 @@ function RoundDone({ shift, onAgain, onBoard }) {
   const sent = useRef(false)
 
   useEffect(() => {
-    if (boardReady) getTop().then(setTop, (e) => setErr(e.message))
+    if (boardReady) getTop(shift.day).then(setTop, (e) => setErr(e.message))
+    // the shift's day never changes once it's over
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const rank = top && qualifies(top, total) ? top.filter((r) => r.score >= total).length + 1 : 0
@@ -426,7 +463,7 @@ function RoundDone({ shift, onAgain, onBoard }) {
     sent.current = true
     setBusy(true)
     setErr('')
-    submitScore(name.trim(), total).then(onBoard, (e) => {
+    submitScore(name.trim(), total, shift.day).then(onBoard, (e) => {
       sent.current = false
       setErr(e.message)
       setBusy(false)
@@ -460,7 +497,7 @@ function RoundDone({ shift, onAgain, onBoard }) {
       {shift.served.length === 0 && <p className="muted">No bowls served this time</p>}
       {rank > 0 && (
         <form className="enter" onSubmit={submit}>
-          <label htmlFor="name">That's #{rank} on the board. Your name?</label>
+          <label htmlFor="name">That's #{rank} on today's board. Your name?</label>
           <div className="enter-row">
             <input id="name" maxLength={16} required autoFocus value={name} onChange={(e) => setName(e.target.value)} />
             <button className="btn primary" disabled={busy || !name.trim()}>
@@ -469,14 +506,19 @@ function RoundDone({ shift, onAgain, onBoard }) {
           </div>
         </form>
       )}
-      {top && rank === 0 && <p className="muted">Not quite top 10 this time</p>}
+      {top && rank === 0 && <p className="muted">Not on today's top 10 this time</p>}
       {err && <p className="error" role="alert">{err}</p>}
       <div className="end-actions">
         <button className="btn primary big" onClick={onAgain}>
           Start another shift
         </button>
+        {shift.served.length > 0 && (
+          <button className="btn big" onClick={() => shareShift(shift)}>
+            Share my shift
+          </button>
+        )}
         <button className="btn big" onClick={onBoard}>
-          See the Top 10
+          See today's top 10
         </button>
       </div>
     </section>
@@ -487,15 +529,16 @@ function Board() {
   const [top, setTop] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => {
-    if (boardReady) getTop().then(setTop, (e) => setErr(e.message))
+    if (boardReady) getTop(today()).then(setTop, (e) => setErr(e.message))
   }, [])
   return (
     <section className="panel">
-      <h1>Top 10</h1>
+      <h1>Today's top 10</h1>
+      <p className="muted">Everyone gets the same customers today. A new shift and a fresh board every day at midnight, Singapore time</p>
       {!boardReady && <p className="muted">The shared board isn't set up on this copy of the game yet</p>}
       {err && <p className="error" role="alert">{err}</p>}
       {boardReady && !err && !top && <p className="muted">Loading…</p>}
-      {top?.length === 0 && <p className="muted">No scores yet · work an Orders shift to claim #1</p>}
+      {top?.length === 0 && <p className="muted">No scores yet today · work the Orders shift to claim #1</p>}
       {top?.length > 0 && (
         <ol className="board">
           {top.map((r, i) => (

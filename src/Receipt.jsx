@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { sfx } from './sfx.js'
 
 const money = (n) => `S$${n.toFixed(2)}`
 const STATUS = { weighing: 'Weighing your bowl…', printing: 'Printing your receipt', done: 'Take your receipt' }
@@ -12,7 +13,10 @@ export default function Receipt({ heading, sub, lines, rows, stamp, note, action
 
   useEffect(() => {
     const fast = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const a = setTimeout(() => setPhase('printing'), fast ? 0 : 650)
+    const a = setTimeout(() => {
+      setPhase('printing')
+      if (!fast) sfx.print()
+    }, fast ? 0 : 650)
     const b = setTimeout(() => setPhase('done'), fast ? 0 : 650 + 1900)
     return () => (clearTimeout(a), clearTimeout(b))
   }, [])

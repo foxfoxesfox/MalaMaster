@@ -15,10 +15,12 @@ async function call(path, init = {}) {
   return res.status === 204 ? null : res.json()
 }
 
-export const getTop = () => call('scores?select=id,name,score,created_at&order=score.desc,created_at.asc&limit=10')
+// One board per day (Singapore date), because everyone plays the same daily shift.
+export const getTop = (day) =>
+  call(`scores?select=id,name,score,created_at&day=eq.${encodeURIComponent(day)}&order=score.desc,created_at.asc&limit=10`)
 
-export const submitScore = (name, score) =>
-  call('rpc/submit_score', { method: 'POST', body: JSON.stringify({ p_name: name, p_score: score }) })
+export const submitScore = (name, score, day) =>
+  call('rpc/submit_score', { method: 'POST', body: JSON.stringify({ p_name: name, p_score: score, p_day: day }) })
 
 // A score makes the board if there are fewer than 10 entries or it beats the 10th.
 export const qualifies = (top, score) => score > 0 && (top.length < 10 || score > top[top.length - 1].score)

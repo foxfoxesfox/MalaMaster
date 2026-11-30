@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { totals, lineItems, scoreBowl, makeOrder, nextOrder, weighedPer100, pickWeight, INGREDIENTS, TIERS, trayItems } from './data.js'
+import { totals, lineItems, scoreBowl, makeOrder, nextOrder, dailyOrders, today, weighedPer100, pickWeight, INGREDIENTS, TIERS, trayItems } from './data.js'
 
 const P = (id, g, n = 1) => Array.from({ length: n }, () => ({ id, g }))
 
@@ -84,4 +84,12 @@ test('per-100g ignores rice, egg and per-pack noodles', () => {
   const bowl = [...P('lotus', 15, 4), ...P('instant', 65, 1)]
   assert.equal(weighedPer100(bowl, { pricing: 'tiered', noodlesFixed: true, rice: 2, egg: 1 }), 1.35)
   assert.equal(weighedPer100([], { pricing: 'flat' }), null)
+})
+
+test('the daily shift is the same for everyone on a day and different the next', () => {
+  const a = JSON.stringify(dailyOrders('2026-11-30'))
+  assert.equal(a, JSON.stringify(dailyOrders('2026-11-30')))
+  assert.notEqual(a, JSON.stringify(dailyOrders('2026-12-01')))
+  assert.equal(dailyOrders('2026-11-30').length, 40)
+  assert.equal(today(new Date('2026-11-30T17:30:00Z')), '2026-12-01') // 1:30am in Singapore is already the next day
 })

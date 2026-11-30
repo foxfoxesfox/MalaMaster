@@ -6,7 +6,9 @@ Practice picking mala xiang guo so you stop over-ordering. A 3D stall with one l
 - **Orders:** a 60-second shift of online-style orders. Each customer orders 3 to 5 items with a weight for each (like "Enoki 100g, Lotus root 60g, Luncheon meat 80g"), sized to a sensible handful and rounded to 10g. Ordered items light up on the shelf and the shelf map counts them per section. The scale is hidden until you serve; then it weighs the bowl in about a second, you see your points, and the next customer steps up (the clock pauses during the weigh-in).
   - Points per bowl: +10 for serving it, plus accuracy, plus a streak bonus (+10, +20, +30… for each bowl in a row at 90% or better). Accuracy is scored line by line: an item within 10% of its weight is 100 (pieces don't come in exact grams), losing 2 per extra 1% off; the lines are averaged by weight, then anything not on the order costs 1 per 1% of the order's weight.
   - The shift ends with a printed shift receipt listing every bowl.
-- **Top 10:** a shared board with no accounts. You're only asked for a name when your shift makes the top 10.
+- **Daily shift and Top 10:** everyone gets the same customers in the same order each day (Singapore date), and the Top 10 resets daily, so the board is a fair race. After a shift, **Share my shift** makes a receipt-style picture for the group chat.
+- **Sound and buzz:** a speaker button in the bottom bar turns on stall sounds (drop knock, scale beep, score chime, receipt printer) and short vibrations on phones that support them. Off by default.
+- **Install and offline:** add it to your home screen (Safari: Share, then Add to Home Screen; Chrome: Install app). After one visit it plays offline; the Top 10 needs a connection.
 
 3D code: `src/Stall3D.jsx` (scene, tongs, dragging), `src/pieces.jsx` (ingredient models made from simple shapes, no external art), `src/Receipt.jsx` (the receipt printer).
 
