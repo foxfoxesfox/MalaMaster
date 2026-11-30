@@ -344,3 +344,14 @@ h1, p { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* sign-off on the screens between rounds; hidden while the stall is up so it never takes room from the game */
+.site-foot { margin-top: auto; display: flex; justify-content: center; padding: 16px 16px 24px; }
+.site-foot a {
+  display: inline-flex; align-items: center; gap: 8px;
+  color: var(--ink-2); font-size: 14px; text-decoration: none;
+  padding: 4px 10px; border-radius: 999px;
+  transition: color var(--press), background-color var(--press), transform var(--press);
+}
+.site-foot a:hover { color: var(--ink); background: var(--cream-2); }
+.site-foot a:active { transform: scale(0.96); }

@@ -196,6 +196,11 @@ export default function App() {
             {receipt && <Receipt {...receipt} />}
           </div>
         )}
+        {!showStall && (
+          <footer className="site-foot">
+            <a href="https://foxesvx.dev"><img src="/fox-head.svg" alt="" width="22" height="21" /> made by martin · foxesvx.dev</a>
+          </footer>
+        )}
       </main>
     </div>
   )
